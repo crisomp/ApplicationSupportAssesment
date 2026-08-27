@@ -189,6 +189,42 @@ public class FixesEsperadosTests
     }
 
     // ====================================================================
+    // TICK-204 — El reporte de ventas debe proyectar clientes y líneas eficientemente
+    // ====================================================================
+    [Fact]
+    public void TICK204_ReporteVentas_ProyectaFilasCorrectamente()
+    {
+        using var db = NuevaBdEnMemoria();
+        var cliente = new Cliente { Id = 1, Nombre = "Carlos", Email = "carlos@example.com" };
+        var producto = new Producto { Id = 1, Nombre = "Teclado", Precio = 50m, Stock = 10, Activo = true };
+        db.Clientes.Add(cliente);
+        db.Productos.Add(producto);
+
+        var pedido = new Pedido
+        {
+            Id = 1,
+            ClienteId = 1,
+            FechaUtc = new DateTime(2026, 8, 15, 10, 0, 0, DateTimeKind.Utc),
+            Total = 100m,
+            Estado = EstadoPedido.Pagado,
+            Lineas = { new LineaPedido { ProductoId = 1, Cantidad = 2, PrecioUnitario = 50m } }
+        };
+        db.Pedidos.Add(pedido);
+        db.SaveChanges();
+
+        var servicio = new ReporteService(db);
+        var reporte = servicio.GenerarReporteVentas(
+            new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc),
+            new DateTime(2026, 8, 31, 23, 59, 59, DateTimeKind.Utc));
+
+        reporte.Should().HaveCount(1);
+        reporte[0].PedidoId.Should().Be(1);
+        reporte[0].Cliente.Should().Be("Carlos");
+        reporte[0].CantidadArticulos.Should().Be(2);
+        reporte[0].Total.Should().Be(100m);
+    }
+
+    // ====================================================================
     // Parte 4 — Tope de descuento de $15.00 en cupones
     // ====================================================================
     [Fact]
