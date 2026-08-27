@@ -58,9 +58,9 @@ public class FixesEsperadosTests
     }
 
     // ====================================================================
-    // TICK-203 — Un cupón inexistente no debe reventar con NullReference (500)
+    // TICK-203 — Un cupón inexistente o cliente sin email no debe reventar con NullReference (500)
     // ====================================================================
-    [Fact(Skip = "Esperando fix de TICK-203: un código de cupón inexistente no debe lanzar NullReferenceException.")]
+    [Fact]
     public void TICK203_CuponInexistente_NoLanzaNullReference()
     {
         using var db = NuevaBdEnMemoria();
@@ -78,6 +78,44 @@ public class FixesEsperadosTests
         // Aceptable: ignorar el cupón inválido (descuento 0) o un error de dominio
         // controlado. Lo que NO es aceptable es la NullReferenceException actual.
         act.Should().NotThrow<NullReferenceException>();
+    }
+
+    [Fact]
+    public void TICK203_ClienteSinEmail_NoLanzaNullReference()
+    {
+        using var db = NuevaBdEnMemoria();
+        db.Clientes.Add(new Cliente { Id = 2, Nombre = "Bruno Díaz", Email = null });
+        db.Productos.Add(new Producto { Id = 1, Nombre = "Producto", Precio = 50m, Stock = 10, Activo = true });
+        db.SaveChanges();
+
+        var act = () => NuevoServicio(db, new PasarelaAprueba()).CrearPedido(new CrearPedidoDto
+        {
+            ClienteId = 2,
+            Lineas = { new LineaPedidoDto { ProductoId = 1, Cantidad = 1 } }
+        });
+
+        act.Should().NotThrow<NullReferenceException>();
+    }
+
+    [Fact]
+    public void TICK203_CuponExpiradoUtc_NoAplicaDescuento()
+    {
+        using var db = NuevaBdEnMemoria();
+        db.Clientes.Add(new Cliente { Id = 1, Nombre = "Ana", Email = "ana@example.com" });
+        db.Productos.Add(new Producto { Id = 1, Nombre = "Producto", Precio = 100m, Stock = 10, Activo = true });
+        // Cupón vencido hace 1 hora en UTC
+        db.Cupones.Add(new Cupon { Id = 1, Codigo = "VENCIDO1H", PorcentajeDescuento = 20m,
+            FechaExpiracionUtc = DateTime.UtcNow.AddHours(-1), Activo = true });
+        db.SaveChanges();
+
+        var pedido = NuevoServicio(db, new PasarelaAprueba()).CrearPedido(new CrearPedidoDto
+        {
+            ClienteId = 1,
+            CodigoCupon = "VENCIDO1H",
+            Lineas = { new LineaPedidoDto { ProductoId = 1, Cantidad = 1 } }
+        });
+
+        pedido.Descuento.Should().Be(0m);
     }
 
     // ====================================================================
