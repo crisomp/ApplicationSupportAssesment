@@ -188,6 +188,56 @@ public class FixesEsperadosTests
         repo.BuscarPorNombre("' OR 1=1 --").Should().BeEmpty();
     }
 
+    // ====================================================================
+    // Parte 4 — Tope de descuento de $15.00 en cupones
+    // ====================================================================
+    [Fact]
+    public void Parte4_CuponSuperaTope15_SeAplicaTopeMaximo()
+    {
+        using var db = NuevaBdEnMemoria();
+        db.Clientes.Add(new Cliente { Id = 1, Nombre = "Ana", Email = "ana@example.com" });
+        // Subtotal = 100, cupón del 20% generaría $20.00 de descuento
+        db.Productos.Add(new Producto { Id = 1, Nombre = "Producto", Precio = 100m, Stock = 10, Activo = true });
+        db.Cupones.Add(new Cupon { Id = 1, Codigo = "DESC20", PorcentajeDescuento = 20m,
+            FechaExpiracionUtc = DateTime.UtcNow.AddYears(1), Activo = true });
+        db.SaveChanges();
+
+        var pedido = NuevoServicio(db, new PasarelaAprueba()).CrearPedido(new CrearPedidoDto
+        {
+            ClienteId = 1,
+            CodigoCupon = "DESC20",
+            Lineas = { new LineaPedidoDto { ProductoId = 1, Cantidad = 1 } }
+        });
+
+        // Debe aplicar el tope de $15.00 en vez de $20.00
+        pedido.Descuento.Should().Be(15.00m);
+        // Base imponible: 100 - 15 = 85. Impuesto: 85 * 0.13 = 11.05. Total: 96.05
+        pedido.Impuesto.Should().Be(11.05m);
+        pedido.Total.Should().Be(96.05m);
+    }
+
+    [Fact]
+    public void Parte4_CuponBajoTope_SeAplicaDescuentoCompleto()
+    {
+        using var db = NuevaBdEnMemoria();
+        db.Clientes.Add(new Cliente { Id = 1, Nombre = "Ana", Email = "ana@example.com" });
+        // Subtotal = 100, cupón del 10% generaría $10.00 de descuento
+        db.Productos.Add(new Producto { Id = 1, Nombre = "Producto", Precio = 100m, Stock = 10, Activo = true });
+        db.Cupones.Add(new Cupon { Id = 1, Codigo = "DESC10", PorcentajeDescuento = 10m,
+            FechaExpiracionUtc = DateTime.UtcNow.AddYears(1), Activo = true });
+        db.SaveChanges();
+
+        var pedido = NuevoServicio(db, new PasarelaAprueba()).CrearPedido(new CrearPedidoDto
+        {
+            ClienteId = 1,
+            CodigoCupon = "DESC10",
+            Lineas = { new LineaPedidoDto { ProductoId = 1, Cantidad = 1 } }
+        });
+
+        // $10.00 < $15.00, se aplica completo
+        pedido.Descuento.Should().Be(10.00m);
+    }
+
     // ---------- pasarelas de prueba ----------
 
     private sealed class PasarelaAprueba : IPasarelaPagoService

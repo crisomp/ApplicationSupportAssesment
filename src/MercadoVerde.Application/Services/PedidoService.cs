@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using Microsoft.Extensions.Logging;
 using MercadoVerde.Application.Abstractions;
 using MercadoVerde.Application.Dtos;
 using MercadoVerde.Domain;
@@ -7,17 +9,24 @@ namespace MercadoVerde.Application.Services;
 
 public class PedidoService
 {
+    public const decimal TopeMaximoDescuentoCupon = 15.00m;
     private const decimal TasaImpuesto = 0.13m; // IVA 13%
 
     private readonly ITiendaDbContext _db;
     private readonly InventarioService _inventario;
     private readonly IPasarelaPagoService _pasarela;
+    private readonly ILogger<PedidoService>? _logger;
 
-    public PedidoService(ITiendaDbContext db, InventarioService inventario, IPasarelaPagoService pasarela)
+    public PedidoService(
+        ITiendaDbContext db, 
+        InventarioService inventario, 
+        IPasarelaPagoService pasarela,
+        ILogger<PedidoService>? logger = null)
     {
         _db = db;
         _inventario = inventario;
         _pasarela = pasarela;
+        _logger = logger;
     }
 
     public Pedido CrearPedido(CrearPedidoDto dto)
@@ -61,7 +70,18 @@ public class PedidoService
             // Validar vigencia del cupón
             if (cupon != null && cupon.Activo && cupon.FechaExpiracionUtc >= DateTime.UtcNow)
             {
-                descuento = subtotal * (cupon.PorcentajeDescuento / 100m);
+                decimal descuentoCalculado = subtotal * (cupon.PorcentajeDescuento / 100m);
+                if (descuentoCalculado > TopeMaximoDescuentoCupon)
+                {
+                    descuento = TopeMaximoDescuentoCupon;
+                    _logger?.LogInformation(
+                        "Tope de descuento aplicado al pedido del cliente {ClienteId}. Cupón: {CodigoCupon}, Descuento Calculado: {DescuentoCalculado:C}, Descuento Aplicado: {DescuentoAplicado:C}",
+                        cliente.Id, cupon.Codigo, descuentoCalculado, TopeMaximoDescuentoCupon);
+                }
+                else
+                {
+                    descuento = descuentoCalculado;
+                }
             }
         }
 
