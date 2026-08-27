@@ -31,6 +31,30 @@ public class FixesEsperadosTests
         => new(db, new InventarioService(db), pasarela);
 
     // ====================================================================
+    // TICK-201 — Descontar stock no debe permitir sobreventa ni stock negativo
+    // ====================================================================
+    [Fact]
+    public void TICK201_DescontarStock_NoPermiteStockNegativo()
+    {
+        using var db = NuevaBdEnMemoria();
+        db.Productos.Add(new Producto { Id = 1, Nombre = "Monitor 24\"", Precio = 180.00m, Stock = 1, Activo = true });
+        db.SaveChanges();
+
+        var inventario = new InventarioService(db);
+
+        // Primer descuento consume el stock disponible
+        inventario.DescontarStock(1, 1);
+        db.Productos.First(p => p.Id == 1).Stock.Should().Be(0);
+
+        // Segundo descuento debe lanzar excepción y no dejar el stock en -1
+        var act = () => inventario.DescontarStock(1, 1);
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Stock insuficiente*");
+
+        db.Productos.First(p => p.Id == 1).Stock.Should().Be(0);
+    }
+
+    // ====================================================================
     // TICK-202 — El impuesto debe calcularse sobre (subtotal - descuento)
     // ====================================================================
     [Fact(Skip = "Esperando fix de TICK-202: el impuesto debe gravarse sobre (subtotal - descuento), no sobre el subtotal.")]
